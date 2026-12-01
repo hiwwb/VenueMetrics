@@ -1,6 +1,10 @@
 const ext = globalThis.browser ?? globalThis.chrome;
 const CLARIVATE_ROOT = "https://api.clarivate.com/apis/wos-journals/v1";
 const CROSSREF_ROOT = "https://api.crossref.org/works";
+// Leave headroom below the public limits for single records and title searches.
+const CROSSREF_REQUEST_INTERVAL_MS = 350;
+const CROSSREF_TITLE_INTERVAL_MS = 1500;
+const CROSSREF_MIN_COOLDOWN_MS = 60_000;
 const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 const RANKING_DATA_REVISION = 2;
 const DEFAULT_CCF_URL =
@@ -12,6 +16,7 @@ let lastClarivateRequestAt = 0;
 let crossrefQueue = Promise.resolve();
 let lastCrossrefRequestAt = 0;
 let lastCrossrefTitleRequestAt = 0;
+let crossrefCooldownUntil = 0;
 const journalRequests = new Map();
 let journalCacheWriteQueue = Promise.resolve();
 let rankingRefreshPromise = null;
@@ -180,24 +185,41 @@ function isPublishedWork(candidate) {
   return candidate?.containerTitle && (candidate.kind !== "unknown" || !candidate.workType);
 }
 
+function crossrefRetryTime(response) {
+  const now = Date.now();
+  const retryAfter = response.headers.get("Retry-After")?.trim() ?? "";
+  const requestedTime = /^\d+$/.test(retryAfter) ? now + Number(retryAfter) * 1000 : Date.parse(retryAfter);
+  const minimum = now + CROSSREF_MIN_COOLDOWN_MS;
+  return Number.isFinite(requestedTime) ? Math.max(minimum, requestedTime) : minimum;
+}
+
 function getCrossrefMetadata(key, path, parse) {
   const request = crossrefQueue.then(async () => {
-    const { crossrefVenueCache = {} } = await getLocal("crossrefVenueCache");
+    const { crossrefVenueCache = {}, crossrefCooldownUntil: savedCooldownUntil = 0 } =
+      await getLocal(["crossrefVenueCache", "crossrefCooldownUntil"]);
     const cacheKey = "v2:" + key;
     const previous = crossrefVenueCache[cacheKey];
     if (previous && Date.now() - previous.fetchedAt < MONTH_MS) {
-      return previous.value;
+      return { value: previous.value };
     }
 
+    crossrefCooldownUntil = Math.max(crossrefCooldownUntil, savedCooldownUntil);
+    if (crossrefCooldownUntil > Date.now()) return { retryAt: crossrefCooldownUntil };
+
     const titleSearch = path.startsWith("?");
-    const nextDoiRequest = lastCrossrefRequestAt + 200;
-    const nextTitleSearch = titleSearch ? lastCrossrefTitleRequestAt + 1000 : 0;
-    const wait = Math.max(0, Math.max(nextDoiRequest, nextTitleSearch) - Date.now());
+    const nextRequest = lastCrossrefRequestAt + CROSSREF_REQUEST_INTERVAL_MS;
+    const nextTitleSearch = titleSearch ? lastCrossrefTitleRequestAt + CROSSREF_TITLE_INTERVAL_MS : 0;
+    const wait = Math.max(0, Math.max(nextRequest, nextTitleSearch) - Date.now());
     if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
     lastCrossrefRequestAt = Date.now();
     if (titleSearch) lastCrossrefTitleRequestAt = lastCrossrefRequestAt;
 
     const response = await fetch(CROSSREF_ROOT + path);
+    if (response.status === 429) {
+      crossrefCooldownUntil = crossrefRetryTime(response);
+      await setLocal({ crossrefCooldownUntil });
+      return { retryAt: crossrefCooldownUntil };
+    }
     if (!response.ok && response.status !== 404) {
       throw new Error("Crossref API returned HTTP " + response.status + ".");
     }
@@ -208,7 +230,7 @@ function getCrossrefMetadata(key, path, parse) {
     });
     entries.sort(([, left], [, right]) => right.fetchedAt - left.fetchedAt);
     await setLocal({ crossrefVenueCache: Object.fromEntries(entries.slice(0, 300)) });
-    return value;
+    return { value };
   });
   crossrefQueue = request.catch(() => {});
   return request;
@@ -217,31 +239,35 @@ function getCrossrefMetadata(key, path, parse) {
 async function lookupCrossrefVenue(message, venueKind) {
   const paperTitle = String(message.paperTitle ?? "").trim();
   const doi = normalizeDoi(message.doi);
+  let retryAt;
   if (doi) {
     const path = "/" + doi.split("/").map(encodeURIComponent).join("/");
-    const candidate = await getCrossrefMetadata("doi:" + doi, path, crossrefCandidate);
+    const doiResult = await getCrossrefMetadata("doi:" + doi, path, crossrefCandidate);
+    const candidate = doiResult.value;
+    retryAt = doiResult.retryAt;
     if (isPublishedWork(candidate) &&
         (!paperTitle || !candidate.title || paperTitleSimilarity(paperTitle, candidate.title) >= 0.7)) {
-      return { ...candidate, method: "Crossref DOI lookup" };
+      return { work: { ...candidate, method: "Crossref DOI lookup" } };
     }
   }
 
   const normalizedTitle = normalize(paperTitle);
-  if (!normalizedTitle) return null;
+  if (!normalizedTitle) return { retryAt };
   const params = new URLSearchParams({
     "query.title": paperTitle,
     rows: "5",
     select: "title,container-title,score,DOI,ISSN,type,event,issued,published,author"
   });
-  const candidates = await getCrossrefMetadata(
+  const titleResult = await getCrossrefMetadata(
     "title:" + normalizedTitle,
     "?" + params,
     (response) => (response?.items ?? []).map(crossrefCandidate)
   );
+  retryAt = titleResult.retryAt ?? retryAt;
 
   const year = Number(message.publicationYear);
   const author = " " + normalize(message.author) + " ";
-  const results = (candidates ?? [])
+  const results = (titleResult.value ?? [])
     .filter((candidate) => candidate.title && isPublishedWork(candidate))
     .map((candidate) => {
       const similarity = paperTitleSimilarity(paperTitle, candidate.title);
@@ -258,14 +284,14 @@ async function lookupCrossrefVenue(message, venueKind) {
     .filter((candidate) => candidate.similarity >= 0.9)
     .sort((left, right) => right.confidence - left.confidence || right.score - left.score);
   const [best] = results;
-  if (!best) return null;
+  if (!best) return { retryAt };
   const competing = results.some((candidate) =>
     best.confidence - candidate.confidence < 0.02 &&
     (normalize(best.containerTitle) !== normalize(candidate.containerTitle) ||
       best.workshop !== candidate.workshop || best.companion !== candidate.companion ||
       best.kind !== candidate.kind)
   );
-  return competing ? null : { ...best, method: "Crossref title lookup" };
+  return competing ? { retryAt } : { work: { ...best, method: "Crossref title lookup" } };
 }
 
 function journalCacheKey(title, issns, year) {
@@ -1102,6 +1128,7 @@ async function lookupVenue(message) {
     });
   }
   let work = null;
+  let crossrefRetryAt;
   const localJournal = kind !== "conference" &&
     lookupImportedJournal(jcrSources, venue, resolution.issns, settings.jcrYear);
   const strongMatchMethods = [
@@ -1120,7 +1147,9 @@ async function lookupVenue(message) {
     groups.some((group) => group.ambiguous.length) || /(?:\.{3}|…)\s*$/.test(venue);
   if (settings.crossrefEnabled && lookupNeeded && (resolution.doi || message.paperTitle)) {
     try {
-      work = await lookupCrossrefVenue(message, kind);
+      const crossref = await lookupCrossrefVenue(message, kind);
+      work = crossref.work;
+      crossrefRetryAt = crossref.retryAt;
       if (work) {
         edition = work.workshop ? "workshop" : work.companion ? "companion" : edition;
         if (edition) kind = "conference";
@@ -1179,6 +1208,7 @@ async function lookupVenue(message) {
     jcr,
     jcrStatus,
     resolution,
+    crossrefRetryAt,
     crossrefVenue: edition && !rankings.length ? null : work?.containerTitle ?? null
   };
 }

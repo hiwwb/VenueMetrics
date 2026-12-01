@@ -10,6 +10,7 @@
   const hostname = location.hostname;
   const hostLabel = hostLabels[hostname];
   const panelId = "venuemetrics-badge-details";
+  const MAX_TIMEOUT_MS = 2_147_483_647;
   const rankOrder = new Map([["A*", 0], ["A", 1], ["B", 2], ["C", 3]]);
   const workshopName = /\bwork[\s-]?shops?\b/i;
   const companionName = /\b(?:companion (?:proceedings|volume)|proceedings companion|findings of (?:the )?association for computational linguistics)\b|^(?:(?:acl|emnlp|naacl|eacl|aacl) findings|findings(?: of)?[:\s]+(?:acl|emnlp|naacl|eacl|aacl))\b/i;
@@ -18,6 +19,8 @@
   let processed = new WeakMap();
   let ready = false;
   let refreshTimer;
+  let crossrefRetryTimer;
+  let nextCrossrefRetryAt = Infinity;
   let previewTimer;
   let dismissTimer;
   let details;
@@ -610,6 +613,17 @@
     return settings.pausedHosts?.[hostname] === true;
   }
 
+  function scheduleCrossrefRetry(retryAt) {
+    if (retryAt >= nextCrossrefRetryAt) return;
+    clearTimeout(crossrefRetryTimer);
+    nextCrossrefRetryAt = retryAt;
+    const delay = Math.min(MAX_TIMEOUT_MS, Math.max(0, retryAt - Date.now()));
+    crossrefRetryTimer = setTimeout(() => {
+      nextCrossrefRetryAt = Infinity;
+      scan();
+    }, delay);
+  }
+
   async function processRecord(record) {
     const paperTitle = textOf(record.anchor).replace(/^(?:Title:\s*|\[(?:PDF|BOOK|HTML|CITATION)\]\s*)/i, "");
     const doi = recordDoi(record);
@@ -623,8 +637,16 @@
       record.venue, record.rawVenue, paperTitle, doi, issns, record.publicationYear, record.author,
       record.venueKind, record.venueKey, isWorkshop, isCompanion
     ]);
-    if (processed.get(record.container)?.signature === signature) return;
-    record.container.querySelector(".vl-badges")?.remove();
+    const previous = processed.get(record.container);
+    if (previous?.signature === signature) {
+      if (!previous.retryAt) return;
+      if (previous.retryAt > Date.now()) {
+        scheduleCrossrefRetry(previous.retryAt);
+        return;
+      }
+    } else {
+      record.container.querySelector(".vl-badges")?.remove();
+    }
     const pending = { signature };
     processed.set(record.container, pending);
 
@@ -649,6 +671,12 @@
         console.error("VenueMetrics:", result.error);
         return;
       }
+      if (Number.isFinite(result?.crossrefRetryAt)) {
+        pending.retryAt = result.crossrefRetryAt;
+        scheduleCrossrefRetry(pending.retryAt);
+      }
+      record.container.querySelector(".vl-badges")?.remove();
+      if (details && !details.button.isConnected) closeDetails();
       appendBadges(record, result, settings);
     } catch (error) {
       console.error("VenueMetrics message failed:", error);
@@ -662,6 +690,8 @@
 
   function refresh() {
     closeDetails();
+    clearTimeout(crossrefRetryTimer);
+    nextCrossrefRetryAt = Infinity;
     document.querySelectorAll(".vl-badges").forEach((badge) => badge.remove());
     processed = new WeakMap();
     scan();
