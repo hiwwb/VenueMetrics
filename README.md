@@ -41,7 +41,7 @@ python3 scripts/build-chrome.py
 
 ## Safari
 
-The macOS Safari build is in `safari/`. It includes VenueMetrics 0.2.18, built for Apple silicon and Intel Macs, and its Xcode project.
+The macOS Safari build is in `safari/`. It includes VenueMetrics 0.2.20, built for Apple silicon and Intel Macs, and its Xcode project.
 
 1. Open `safari/VenueMetrics.app` once to make the extension available to Safari.
 2. In **Safari → Settings → Advanced**, enable **Show features for web developers**.

@@ -121,7 +121,10 @@ function paperTitleSimilarity(left, right) {
     }
     previous = current;
   }
-  return (2 * previous[rightWords.length]) / (leftWords.length + rightWords.length);
+  const sharedWords = previous[rightWords.length];
+  // Publisher metadata sometimes joins or splits words in an otherwise identical title.
+  if (sharedWords >= 2 && leftWords.join("") === rightWords.join("")) return 0.99;
+  return (2 * sharedWords) / (leftWords.length + rightWords.length);
 }
 
 function normalizeIssns(...values) {
@@ -785,6 +788,13 @@ function informativeWords(text) {
 
 const CITATION_PREFIX = /^(?:the|in|proc|proceedings|of|acm|ieee|cvf|usenix|siam|ifip|sigplan|sigsoft|annual|\d+(?:st|nd|rd|th)?)$/;
 const CITATION_SUFFIX = /^(?:\d+[a-z]?|vol|volume|issue|no|pp|pages|suppl)$/;
+const CONFERENCE_ORDINAL = new RegExp(
+  "\\b(?:(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety) )?" +
+    "(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|tenth|eleventh|twelfth|" +
+    "thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|" +
+    "twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|hundredth)\\b",
+  "g"
+);
 const JOURNAL_CONNECTORS = new Set(["a", "an", "the", "and", "at", "for", "in", "of", "on", "to"]);
 const SHORT_JOURNAL_WORDS = new Map([
   ["j", "journal"],
@@ -794,14 +804,15 @@ const SHORT_JOURNAL_WORDS = new Map([
   ["trans", "transactions"]
 ]);
 
-function citedName(venue, name, acronym, eventLabel = false) {
+function citedName(venue, name, acronym, conferenceFormat = false) {
   const [leading, trailing, extra] = (" " + venue + " ").split(" " + name + " ");
   if (!name || trailing === undefined || extra !== undefined) return false;
   const tail = acronym
     ? (" " + trailing.trim() + " ").replace(" " + acronym + " ", " ").trim()
     : trailing.trim();
-  const suffix = eventLabel ? tail.replace(/^(?:conference|symposium|congress|meeting)\b/, "").trim() : tail;
-  return leading.trim().split(" ").every((word) => !word || CITATION_PREFIX.test(word)) &&
+  const prefix = conferenceFormat ? leading.replace(CONFERENCE_ORDINAL, " ") : leading;
+  const suffix = conferenceFormat ? tail.replace(/^(?:conference|symposium|congress|meeting)\b/, "").trim() : tail;
+  return prefix.trim().split(/\s+/).every((word) => !word || CITATION_PREFIX.test(word)) &&
     suffix.split(" ").every((word) => !word || CITATION_SUFFIX.test(word));
 }
 
@@ -811,6 +822,15 @@ function separateConferenceYear(text) {
 
 function citedConferenceAcronym(text, acronym) {
   return citedName(separateConferenceYear(text), acronym, "", true);
+}
+
+function citedConferenceTitle(venue, text, title, acronym) {
+  // Crossref can prefix the complete event name with a label such as "DIS '21:".
+  const separator = venue.indexOf(":");
+  if (acronym && separator !== -1 && citedConferenceAcronym(normalize(venue.slice(0, separator)), acronym)) {
+    text = normalize(venue.slice(separator + 1));
+  }
+  return citedName(text, title, acronym, true);
 }
 
 const CITATION_SPONSORS = new Set(["acm", "ieee", "cvf", "usenix", "siam", "ifip", "sigplan", "sigsoft"]);
@@ -866,7 +886,12 @@ function scoreVenueName(venue, record, edition) {
   if (!text || !title) return null;
   if (text === title) return { score: 145, method: "exact title" };
   if (currentTitle !== title && text === currentTitle) return { score: 115, method: "current venue title" };
-  if (citedName(text, currentTitle, acronym)) return { score: 110, method: "title in citation" };
+  if (citedName(text, currentTitle, acronym)) {
+    return { score: record.kind === "conference" ? 114 : 110, method: "title in citation" };
+  }
+  if (record.kind === "conference" && currentTitle !== acronym && citedConferenceTitle(venue, text, currentTitle, acronym)) {
+    return { score: 110, method: "conference title in citation" };
+  }
   if (acronym && !GENERIC_ACRONYMS.has(acronym)) {
     if (text === acronym) return { score: 105, method: "exact acronym" };
     if (!edition && record.kind === "conference" && corroboratedConferenceTitle(venue, currentTitle, acronym)) {
@@ -989,21 +1014,30 @@ function matchVenues(venue, candidates, kind, issns, venueKey = "", edition = ""
   return groups;
 }
 
+const CONFERENCE_TITLE_METHODS = new Set([
+  "exact title", "current venue title", "title in citation", "conference title in citation",
+  "conference title and acronym", "historical conference title"
+]);
+
+function hasConferenceTitleMatch(rank) {
+  return rank.kind === "conference" && CONFERENCE_TITLE_METHODS.has(rank.matchMethod);
+}
+
 function mergeRankingResults(original, resolvedBySource, venueKind, edition) {
   return original.map((group, index) => {
     const resolved = resolvedBySource[index];
-    if (resolved.matches.length || resolved.ambiguous.length) return resolved;
+    const compatible = (rank) => (venueKind === "unknown" || rank.kind === venueKind) &&
+      (!edition || venueEdition(rank.title) === edition);
+    const matches = group.matches.filter((rank) => rank.matchMethod !== "similar title" && compatible(rank));
+    if (resolved.matches.length || resolved.ambiguous.length) {
+      // A metadata acronym can point to several conferences even when the page names the event.
+      const resolvedTitles = [...resolved.matches, ...resolved.ambiguous].some(hasConferenceTitleMatch);
+      if (!matches.some(hasConferenceTitleMatch) || resolvedTitles) return resolved;
+    }
     return {
       source: group.source,
-      matches: group.matches.filter((rank) =>
-        rank.matchMethod !== "similar title" &&
-        (venueKind === "unknown" || rank.kind === venueKind) &&
-        (!edition || venueEdition(rank.title) === edition)
-      ),
-      ambiguous: group.ambiguous.filter((rank) =>
-        (venueKind === "unknown" || rank.kind === venueKind) &&
-        (!edition || venueEdition(rank.title) === edition)
-      )
+      matches,
+      ambiguous: group.ambiguous.filter(compatible)
     };
   });
 }
@@ -1043,8 +1077,7 @@ async function lookupVenue(message) {
   if (!edition && kind !== "journal") {
     const seriesProofs = ["DBLP venue key", "DBLP series alias"];
     const nameProofs = [
-      "exact title", "current venue title", "title in citation", "conference title and acronym",
-      "historical conference title", "historical conference acronym", "publisher-qualified acronym"
+      ...CONFERENCE_TITLE_METHODS, "historical conference acronym", "publisher-qualified acronym"
     ];
     groups = groups.map((group, index) => {
       if (group.matches.length || group.ambiguous.length) return group;
@@ -1072,16 +1105,18 @@ async function lookupVenue(message) {
   const localJournal = kind !== "conference" &&
     lookupImportedJournal(jcrSources, venue, resolution.issns, settings.jcrYear);
   const strongMatchMethods = [
-    "DBLP venue key", "exact title", "ISSN match", "journal title variant", "current venue title",
-    "title in citation", "exact acronym", "acronym in citation", "DBLP series alias",
-    "conference title and acronym", "historical conference title", "historical conference acronym",
-    "publisher-qualified acronym"
+    ...CONFERENCE_TITLE_METHODS, "DBLP venue key", "ISSN match", "journal title variant",
+    "exact acronym", "acronym in citation", "DBLP series alias", "historical conference acronym", "publisher-qualified acronym"
   ];
   const strongRank = groups.some((group) => group.matches.some(
     (rank) => strongMatchMethods.includes(rank.matchMethod) &&
       (rank.matchMethod !== "exact acronym" || normalize(rank.acronym).length >= 3)
   ));
-  const lookupNeeded = (!strongRank && !localJournal) ||
+  // Keep looking up the DOI for conference names recognized inside proceedings wording.
+  const needsConferenceDoi = !resolution.doi && groups.some((group) =>
+    group.matches.some((rank) => rank.matchMethod === "conference title in citation")
+  );
+  const lookupNeeded = (!strongRank && !localJournal) || needsConferenceDoi ||
     groups.some((group) => group.ambiguous.length) || /(?:\.{3}|…)\s*$/.test(venue);
   if (settings.crossrefEnabled && lookupNeeded && (resolution.doi || message.paperTitle)) {
     try {
