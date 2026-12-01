@@ -1,0 +1,66 @@
+{
+  "manifest_version": 3,
+  "name": "VenueMetrics",
+  "version": "0.2.18",
+  "description": "Personal academic venue rankings and JCR journal metrics.",
+  "icons": {
+    "16": "icons/venuemetrics-16.png",
+    "32": "icons/venuemetrics-32.png",
+    "48": "icons/venuemetrics-48.png",
+    "64": "icons/venuemetrics-64.png",
+    "96": "icons/venuemetrics-96.png",
+    "128": "icons/venuemetrics-128.png",
+    "256": "icons/venuemetrics-256.png",
+    "512": "icons/venuemetrics-512.png"
+  },
+  "permissions": ["storage", "alarms"],
+  "host_permissions": [
+    "https://api.clarivate.com/*",
+    "https://api.crossref.org/*",
+    "https://gist.githubusercontent.com/*",
+    "https://portal.core.edu.au/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "VenueMetrics",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/toolbar-16.png",
+      "19": "icons/toolbar-19.png",
+      "24": "icons/toolbar-24.png",
+      "32": "icons/toolbar-32.png",
+      "38": "icons/toolbar-38.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://scholar.google.com/*"],
+      "js": ["badge-appearance.js", "content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://dblp.org/*", "https://dblp.uni-trier.de/*"],
+      "js": ["badge-appearance.js", "content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://pubmed.ncbi.nlm.nih.gov/*"],
+      "js": ["badge-appearance.js", "content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://arxiv.org/*"],
+      "js": ["badge-appearance.js", "content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

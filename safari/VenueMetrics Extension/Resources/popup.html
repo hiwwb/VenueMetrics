@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VenueMetrics</title>
+    <link rel="stylesheet" href="ui.css">
+  </head>
+  <body class="popup">
+    <main>
+      <h1 class="brand-lockup"><img src="icons/venuemetrics-64.png" width="26" height="26" alt=""> VenueMetrics</h1>
+      <div id="site-panel" class="site-panel">
+        <span class="site-dot" aria-hidden="true"></span>
+        <div>
+          <p id="site-name" class="site-name">Current site</p>
+          <p id="site-state" class="site-state muted" role="status">Checking this tab…</p>
+        </div>
+      </div>
+
+      <div class="surface">
+        <label class="row switch-row">
+          <span>Pause on this site</span>
+          <input id="pause-site" type="checkbox" role="switch" disabled>
+        </label>
+      </div>
+
+      <section aria-labelledby="badge-heading">
+        <h2 id="badge-heading">Show Badges</h2>
+        <div class="surface">
+          <label class="row switch-row">
+            <span>CCF</span>
+            <input type="checkbox" role="switch" data-badge="ccf" disabled>
+          </label>
+          <label class="row switch-row">
+            <span>CORE / ICORE</span>
+            <input type="checkbox" role="switch" data-badge="icore" disabled>
+          </label>
+          <label class="row switch-row">
+            <span>JCR</span>
+            <input type="checkbox" role="switch" data-badge="jcr" disabled>
+          </label>
+        </div>
+      </section>
+
+      <div class="actions popup-actions">
+        <button id="refresh-sources" class="button" type="button">Refresh sources</button>
+        <button id="settings" class="button primary" type="button">Settings…</button>
+      </div>
+      <p id="popup-status" class="notice" role="status"></p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

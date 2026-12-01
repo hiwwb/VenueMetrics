@@ -1,0 +1,54 @@
+.jcr-merge-note { margin-top: 5px; }
+
+.jcr-import-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+  gap: 10px 16px;
+  margin-block: 12px;
+}
+
+.jcr-import-form .field input {
+  display: block;
+  margin-top: 4px;
+}
+
+.jcr-import-form .jcr-file { max-width: 100%; }
+.jcr-import-form .jcr-year { max-width: 9rem; }
+
+.jcr-sources {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.jcr-sources > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--separator);
+  padding-block: 8px;
+}
+
+.jcr-sources > li:last-child { padding-bottom: 0; }
+
+.jcr-source-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.jcr-source-detail { font-size: 12px; }
+
+.jcr-import-result {
+  color: var(--ink);
+  margin-block: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.jcr-import-result[data-error="true"] { color: var(--error); }
+.jcr-result-summary:empty, .jcr-file-notes:empty { display: none; }
+.jcr-file-notes { margin: 4px 0 0; padding-inline-start: 20px; }
+
+@media (max-width: 620px) {
+  .jcr-import-form { grid-template-columns: 1fr; }
+}

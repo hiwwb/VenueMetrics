@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VenueMetrics Settings</title>
+    <link rel="stylesheet" href="ui.css">
+    <link rel="stylesheet" href="content.css">
+    <link rel="stylesheet" href="options.css">
+    <link rel="stylesheet" href="journal-import.css">
+  </head>
+  <body class="settings-page">
+    <div class="settings-layout">
+      <aside class="settings-sidebar">
+        <div class="settings-brand brand-lockup"><img src="icons/venuemetrics-64.png" width="26" height="26" alt=""> VenueMetrics</div>
+        <nav aria-label="Settings sections">
+          <a href="#general">General</a>
+          <a href="#appearance">Appearance</a>
+          <a href="#sources">Data Sources</a>
+          <a href="#matching">Matching &amp; Privacy</a>
+        </nav>
+      </aside>
+
+      <main>
+        <h1>Settings</h1>
+
+        <section id="general" aria-labelledby="general-heading">
+          <h2 id="general-heading">General</h2>
+          <div class="surface">
+            <label class="row switch-row">
+              <span>CCF rankings</span>
+              <input type="checkbox" role="switch" data-badge="ccf" disabled>
+            </label>
+            <label class="row switch-row">
+              <span>CORE / ICORE rankings</span>
+              <input type="checkbox" role="switch" data-badge="icore" disabled>
+            </label>
+            <label class="row switch-row">
+              <span>JCR metrics</span>
+              <input type="checkbox" role="switch" data-badge="jcr" disabled>
+            </label>
+          </div>
+          <p id="general-status" class="notice" role="status"></p>
+        </section>
+
+        <section id="appearance" aria-labelledby="appearance-heading">
+          <h2 id="appearance-heading">Appearance</h2>
+          <fieldset id="appearance-fields" class="surface appearance-fields" aria-labelledby="appearance-heading" disabled>
+            <div class="row appearance-row">
+              <label for="badge-font-size">Badge text size</label>
+              <div class="appearance-control">
+                <input type="range" id="badge-font-size" data-appearance="fontSize">
+                <output for="badge-font-size" data-appearance-value="fontSize" aria-hidden="true"></output>
+              </div>
+            </div>
+            <div class="row appearance-row">
+              <label for="badge-box-size">Box size</label>
+              <div class="appearance-control">
+                <input type="range" id="badge-box-size" data-appearance="boxSize" aria-describedby="badge-box-size-hint">
+                <output for="badge-box-size" data-appearance-value="boxSize" aria-hidden="true"></output>
+              </div>
+              <p id="badge-box-size-hint" class="appearance-hint muted">Space around the badge text</p>
+            </div>
+            <label class="row switch-row">
+              <span>
+                <span id="shade-rank-label">Shade boxes by rank</span>
+                <span id="shade-rank-hint" class="muted description">Use the box color as the base for conference ranks and JIF quartiles.</span>
+              </span>
+              <input type="checkbox" role="switch" id="badge-shade-by-rank" data-appearance="shadeByRank"
+                aria-labelledby="shade-rank-label" aria-describedby="shade-rank-hint">
+            </label>
+            <div class="row appearance-row">
+              <label for="badge-transparency">Box transparency</label>
+              <div class="appearance-control">
+                <input type="range" id="badge-transparency" data-appearance="transparency">
+                <output for="badge-transparency" data-appearance-value="transparency" aria-hidden="true"></output>
+              </div>
+            </div>
+            <div class="row appearance-row">
+              <label for="badge-color-source">Badge source</label>
+              <div class="appearance-control">
+                <select id="badge-color-source" aria-describedby="badge-color-source-hint">
+                  <option value="ccf">CCF</option>
+                  <option value="icore">CORE / ICORE</option>
+                  <option value="jcr">JCR</option>
+                </select>
+              </div>
+              <p id="badge-color-source-hint" class="appearance-hint muted">Text and box colors apply to this source.</p>
+            </div>
+            <div class="row appearance-row">
+              <label for="badge-text-color">Text color</label>
+              <div class="appearance-control">
+                <input type="color" id="badge-text-color" data-appearance-color="textColor" aria-describedby="badge-text-color-state">
+                <output id="badge-text-color-state" for="badge-text-color" data-appearance-value="textColor" class="muted"></output>
+              </div>
+            </div>
+            <div class="row appearance-row">
+              <label for="badge-box-color">Box color</label>
+              <div class="appearance-control">
+                <input type="color" id="badge-box-color" data-appearance-color="boxColor" aria-describedby="badge-box-color-state">
+                <output id="badge-box-color-state" for="badge-box-color" data-appearance-value="boxColor" class="muted"></output>
+              </div>
+            </div>
+            <div class="row appearance-preview">
+              <div class="appearance-preview-samples">
+                <h3>Live preview</h3>
+                <span id="badge-preview" class="vl-badges"></span>
+              </div>
+              <div class="actions appearance-preview-actions">
+                <button id="reset-source-colors" class="button" type="button">Use default colors</button>
+                <button id="reset-appearance" class="button" type="button">Reset all defaults</button>
+              </div>
+            </div>
+          </fieldset>
+          <p id="appearance-status" class="notice" role="status"></p>
+        </section>
+
+        <section id="sources" aria-labelledby="sources-heading">
+          <h2 id="sources-heading">Data Sources</h2>
+          <div class="surface">
+            <div class="source-list" aria-live="polite">
+              <div class="row source-row">
+                <div>
+                  <h3>CCF <span id="ccf-edition" class="muted"></span></h3>
+                  <p id="ccf-count" class="muted">Loading…</p>
+                  <p id="ccf-error" class="notice" data-error="true"></p>
+                </div>
+                <p id="ccf-updated" class="source-updated"></p>
+              </div>
+              <div class="row source-row">
+                <div>
+                  <h3>Conference rankings <span id="icore-edition" class="muted"></span></h3>
+                  <p id="icore-count" class="muted">Loading…</p>
+                  <p id="icore-error" class="notice" data-error="true"></p>
+                </div>
+                <p id="icore-updated" class="source-updated"></p>
+              </div>
+              <div class="row source-row">
+                <div>
+                  <h3>Clarivate</h3>
+                  <p id="clarivate-status" class="muted">Loading…</p>
+                </div>
+                <p><a href="https://jcr.clarivate.com/" target="_blank" rel="noopener noreferrer">Open JCR</a></p>
+              </div>
+            </div>
+            <div class="row source-row">
+              <p id="sync-status" class="notice muted" role="status"></p>
+              <button id="refresh-now" class="button" type="button">Refresh sources</button>
+            </div>
+          </div>
+
+          <form id="settings-form" class="surface source-form">
+            <fieldset id="source-fields" disabled>
+              <legend>Clarivate connection</legend>
+              <div class="form-fields">
+                <div class="field">
+                  <label for="api-key">Journals API key</label>
+                  <input id="api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false">
+                  <p class="muted">The key is stored in this browser and sent to Clarivate to retrieve licensed metrics.</p>
+                </div>
+                <div class="field">
+                  <label for="jcr-year">JCR metric year</label>
+                  <input id="jcr-year" name="jcrYear" placeholder="latest" spellcheck="false">
+                  <p class="muted">Enter a four-digit year or use <code>latest</code>.</p>
+                </div>
+              </div>
+              <details>
+                <summary>Ranking source URLs</summary>
+                <div class="form-fields url-fields">
+                  <div class="field">
+                    <label for="ccf-url">CCF ranking JSON URL</label>
+                    <input id="ccf-url" name="ccfUrl" type="url" required>
+                  </div>
+                  <div class="field">
+                    <label for="icore-url">CORE / ICORE ranking page URL</label>
+                    <input id="icore-url" name="icoreUrl" type="url" required>
+                  </div>
+                </div>
+              </details>
+              <div class="actions">
+                <button class="button primary" type="submit">Save source settings</button>
+                <p id="save-status" class="notice" role="status"></p>
+              </div>
+            </fieldset>
+          </form>
+          <section id="jcr-import" class="surface import-section"></section>
+        </section>
+
+        <section id="matching" aria-labelledby="matching-heading">
+          <h2 id="matching-heading">Matching &amp; Privacy</h2>
+          <div class="surface">
+            <label class="row switch-row">
+              <span>
+                Look up venues with Crossref
+                <span class="muted description">When a local match needs more evidence, send the DOI or paper title to Crossref.</span>
+              </span>
+              <input id="crossref-enabled" type="checkbox" role="switch" disabled>
+            </label>
+            <p class="row muted">Settings and cached results stay in this browser. Journal lookup terms are sent to Clarivate when its API is used.</p>
+          </div>
+          <p id="matching-status" class="notice" role="status"></p>
+        </section>
+      </main>
+    </div>
+    <script src="badge-appearance.js"></script>
+    <script src="options.js"></script>
+    <script type="module" src="journal-import.js"></script>
+  </body>
+</html>
