@@ -6,6 +6,7 @@ An independent, local-first browser extension for showing conference/journal ran
 
 - Shows CCF conference and journal ranks from the configured CCF JSON source.
 - Shows ICORE conference ranks from the configured public conference-rankings page.
+- Shows linked VLDB conference rankings alongside the journal metrics for Proceedings of the VLDB Endowment (PVLDB).
 - Shows Journal Impact Factor and category ranks and quartiles from Clarivate's Journals API or a locally imported JCR CSV.
 - Uses DOI and venue metadata from Crossref when a citation needs resolving. Venue matching uses identifiers when available and marks uncertain name matches with `~` or `?`.
 - Hover over a badge or focus it with the keyboard to see the original citation, resolved venue, and match evidence. Click or press Enter to keep the details open.
@@ -41,7 +42,7 @@ python3 scripts/build-chrome.py
 
 ## Safari
 
-The macOS Safari build is in `safari/`. It includes VenueMetrics 0.2.21, built for Apple silicon and Intel Macs, and its Xcode project.
+The macOS Safari build is in `safari/`. It includes VenueMetrics 0.2.23, built for Apple silicon and Intel Macs, and its Xcode project.
 
 1. Open `safari/VenueMetrics.app` once to make the extension available to Safari.
 2. In **Safari → Settings → Advanced**, enable **Show features for web developers**.

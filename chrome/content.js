@@ -471,10 +471,12 @@
       return ranking.issns.some((issn) => journal.issns.includes(issn));
     }
     if (!ranking.title || !journal.journal) return false;
-    return ranking.title.localeCompare(journal.journal, undefined, {
+    const compareTitles = (left, right) => left.localeCompare(right, undefined, {
       sensitivity: "base",
       ignorePunctuation: true
     }) === 0;
+    return compareTitles(ranking.title, journal.journal) ||
+      compareTitles(ranking.title.replace(/^the\s+/i, ""), journal.journal.replace(/^the\s+/i, ""));
   }
 
   function rankingSourceGroups(entries, kind) {
@@ -524,7 +526,9 @@
           const approximate = /similar|fuzzy|partial|journal abbreviation/i.test(entry.matchMethod ?? "");
           const label = `${source} ${approximate ? "~" : ""}${rank}`;
           const edition = [...new Set(entries.map((ranking) => ranking.source))].join(", ");
-          const info = description(record, result, entry.title, entry.matchMethod, edition);
+          const conference = entries.find((ranking) => ranking.associatedConference);
+          const info = description(record, result, conference ? resolvedVenue : entry.title, entry.matchMethod, edition);
+          if (conference) info.rows.push(["Associated conference", conference.title]);
           if (matchesJournal(entry, journal)) {
             info.rows.push(["Journal Impact Factor", impactFactor], ["JIF source", jcrSource]);
           }

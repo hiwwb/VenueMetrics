@@ -11,6 +11,9 @@ const DEFAULT_CCF_URL =
   "https://gist.githubusercontent.com/ayusdixit/3dac1dcc26ece8a2ddbe3da019d671ea/raw/CCF_Ranking_2026.json";
 const DEFAULT_ICORE_URL =
   "https://portal.core.edu.au/conf-ranks/?search=&by=all&source=ICORE2026&sort=atitle&page=1";
+const PVLDB_TITLE = "Proceedings of the VLDB Endowment";
+const PVLDB_ISSN = "2150-8097";
+const PVLDB_VENUE_KEY = "journals/pvldb";
 let clarivateQueue = Promise.resolve();
 let lastClarivateRequestAt = 0;
 let crossrefQueue = Promise.resolve();
@@ -457,7 +460,12 @@ function linkedJournalRecords(records, initialIssns) {
 
 function selectImportedJournalRecords(records, normalizedTitle, requestedIssns, requestedYear) {
   const inScope = requestedYear === "latest" ? records : records.filter((record) => record.year === Number(requestedYear));
-  const named = inScope.filter((record) => normalizedTitle && record.normalizedTitle === normalizedTitle);
+  const exact = inScope.filter((record) => normalizedTitle && record.normalizedTitle === normalizedTitle);
+  // JCR exports and publisher or ranking metadata may differ on the leading article.
+  const titleWithoutArticle = normalizedTitle.replace(/^the /, "");
+  const named = exact.length || requestedIssns.length || !titleWithoutArticle
+    ? exact
+    : inScope.filter((record) => record.normalizedTitle.replace(/^the /, "") === titleWithoutArticle);
   const seedIssns = requestedIssns.length ? requestedIssns : named.find((record) => record.issns.length)?.issns;
   if (!seedIssns?.length) return named;
 
@@ -842,6 +850,14 @@ function citedName(venue, name, acronym, conferenceFormat = false) {
     suffix.split(" ").every((word) => !word || CITATION_SUFFIX.test(word));
 }
 
+function isPvlDbJournal(title, issns, venueKey) {
+  if (venueKey && venueKey !== PVLDB_VENUE_KEY) return false;
+  if (issns.length) return issns.includes(PVLDB_ISSN);
+  if (venueKey) return true;
+  const text = normalize(title);
+  return [normalize(PVLDB_TITLE), "proc vldb endow", "pvldb"].some((name) => citedName(text, name, ""));
+}
+
 function separateConferenceYear(text) {
   return text.replace(/([a-z])((?:19|20)\d{2})(?= |$)/g, "$1 $2");
 }
@@ -1068,6 +1084,17 @@ function mergeRankingResults(original, resolvedBySource, venueKind, edition) {
   });
 }
 
+function pvlDbConferenceRanks(candidates, paperTitle) {
+  if (/^(?:front matter|table of contents|editorial|letter from the editors|erratum|corrigendum|retraction)\b/.test(normalize(paperTitle))) {
+    return [];
+  }
+  // PVLDB is the publication series for VLDB. Publication and conference years may differ.
+  const names = ["International Conference on Very Large Data Bases", "International Conference on Very Large Databases"];
+  return matchVenues(names, candidates, "conference", [], "conf/vldb").flatMap(({ matches }) =>
+    matches.map((rank) => ({ ...rank, matchMethod: "PVLDB conference publication series", associatedConference: true }))
+  );
+}
+
 async function lookupVenue(message) {
   const venue = String(message.venue ?? "").trim();
   const venueKey = normalizeVenueKey(message.venueKey);
@@ -1096,8 +1123,10 @@ async function lookupVenue(message) {
   let kind = message.venueKind === "journal" || message.venueKind === "conference"
     ? message.venueKind
     : inferredKind === "unknown" && resolution.issns.length ? "journal" : inferredKind;
+  const pvlDbCitation = !edition && isPvlDbJournal(venue, resolution.issns, venueKey);
+  const pageJournalTitle = pvlDbCitation ? PVLDB_TITLE : venue;
   if (edition || venueKey.startsWith("conf/")) kind = "conference";
-  else if (venueKey.startsWith("journals/")) kind = "journal";
+  else if (pvlDbCitation || venueKey.startsWith("journals/")) kind = "journal";
 
   let groups = matchVenues(venue, candidates, kind, resolution.issns, venueKey, edition);
   if (!edition && kind !== "journal") {
@@ -1129,8 +1158,9 @@ async function lookupVenue(message) {
   }
   let work = null;
   let crossrefRetryAt;
+  const pageIssns = pvlDbCitation ? normalizeIssns(resolution.issns, PVLDB_ISSN) : resolution.issns;
   const localJournal = kind !== "conference" &&
-    lookupImportedJournal(jcrSources, venue, resolution.issns, settings.jcrYear);
+    lookupImportedJournal(jcrSources, pageJournalTitle, pageIssns, settings.jcrYear);
   const strongMatchMethods = [
     ...CONFERENCE_TITLE_METHODS, "DBLP venue key", "ISSN match", "journal title variant",
     "exact acronym", "acronym in citation", "DBLP series alias", "historical conference acronym", "publisher-qualified acronym"
@@ -1140,9 +1170,9 @@ async function lookupVenue(message) {
       (rank.matchMethod !== "exact acronym" || normalize(rank.acronym).length >= 3)
   ));
   // Keep looking up the DOI for conference names recognized inside proceedings wording.
-  const needsConferenceDoi = !resolution.doi && groups.some((group) =>
+  const needsConferenceDoi = !resolution.doi && (pvlDbCitation || groups.some((group) =>
     group.matches.some((rank) => rank.matchMethod === "conference title in citation")
-  );
+  ));
   const lookupNeeded = (!strongRank && !localJournal) || needsConferenceDoi ||
     groups.some((group) => group.ambiguous.length) || /(?:\.{3}|…)\s*$/.test(venue);
   if (settings.crossrefEnabled && lookupNeeded && (resolution.doi || message.paperTitle)) {
@@ -1173,16 +1203,19 @@ async function lookupVenue(message) {
     if (ccfJournal) kind = "journal";
     else if (rankings.some((record) => record.kind === "conference")) kind = "conference";
   }
-  const journalTitle = work?.containerTitle ?? ccfJournal?.title ?? venue;
+  const journalTitle = work?.containerTitle ?? ccfJournal?.title ?? pageJournalTitle;
+  const pvlDbJournal = !edition && kind === "journal" &&
+    isPvlDbJournal(journalTitle, resolution.issns, work ? "" : venueKey);
+  const journalIssns = pvlDbJournal ? normalizeIssns(resolution.issns, PVLDB_ISSN) : resolution.issns;
   let jcr = null;
   let jcrStatus = null;
   const eligible = kind !== "conference" && (journalTitle || resolution.issns.length);
   if (eligible) {
-    jcr = lookupImportedJournal(jcrSources, journalTitle, resolution.issns, settings.jcrYear);
+    jcr = lookupImportedJournal(jcrSources, journalTitle, journalIssns, settings.jcrYear);
     if (!jcr && settings.badges?.jcr !== false && settings.apiKey &&
         (kind === "journal" || journalTitle.length >= 3)) {
       try {
-        jcr = await lookupJournal(journalTitle, resolution.issns);
+        jcr = await lookupJournal(journalTitle, journalIssns);
       } catch (error) {
         jcrStatus = "error";
         console.error("JCR lookup failed:", error);
@@ -1198,12 +1231,13 @@ async function lookupVenue(message) {
   }
 
   resolution.kind = edition || kind;
+  if (pvlDbJournal) resolution.issns = normalizeIssns(resolution.issns, PVLDB_ISSN);
   resolution.resolvedVenue = work?.containerTitle ?? rankings[0]?.title ?? jcr?.journal ??
-    (ambiguous.length ? null : venue || null);
+    (pvlDbJournal ? PVLDB_TITLE : ambiguous.length ? null : venue || null);
   resolution.method = work?.method ?? rankings[0]?.matchMethod ??
     (jcr ? "Journal metadata match" : "Page citation");
   return {
-    rankings,
+    rankings: pvlDbJournal ? [...rankings, ...pvlDbConferenceRanks(candidates, message.paperTitle)] : rankings,
     ambiguous,
     jcr,
     jcrStatus,
